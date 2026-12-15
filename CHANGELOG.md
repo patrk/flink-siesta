@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0, 2026-10-25
+## 0.5.0, 2026-12-15
 
 Runs a thousand jobs and more: measured at 2,000 deployments on one controller. See [Scale](docs/development.md#scale).
 
@@ -33,7 +33,8 @@ Runs a thousand jobs and more: measured at 2,000 deployments on one controller. 
 - `--metrics-secure`, chart value `metrics.secure`: metrics over HTTPS, only for callers whose token the Kubernetes API authenticates and authorizes for `GET /metrics`. Off by default. Done with a TokenReview and a SubjectAccessReview instead of controller-runtime's filters, which would have grown the binary from 34 to 55 MB.
 - The chart adds a PodDisruptionBudget with more than one replica, and an optional NetworkPolicy.
 - Base images pinned by digest, Dependabot for them and the Go modules, `govulncheck` on every pull request and every night, `setup-envtest` pinned, `golang.org/x/net` 0.60.0, and a `SECURITY.md`.
-- Dependencies: controller-runtime 0.25.2, client-go 0.37.1, franz-go 1.22.2, client_golang 1.25.0. `govulncheck` 1.9.0, since 1.1.4 panics on code the newer modules contain.
+- Built with Go 1.27.5 and `golang.org/x/net` 0.64.0, which fix GO-2026-7051 (IDNA in `net/http`) and GO-2026-7052 (trailers in HTTP/2), both excessive CPU. The vulnerability check runs on the newest Go patch release instead of the runner's cached one.
+- Dependencies: controller-runtime 0.25.3, client-go 0.37.2, franz-go 1.22.3, client_golang 1.25.0, distroless base image refreshed. `govulncheck` 1.9.0, since 1.1.4 panics on code the newer modules contain.
 - `docs/roadmap.md` lists what is known and not built yet.
 
 ## 0.4.1, 2026-10-24
