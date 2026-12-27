@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0, 2026-12-15
+## 0.5.0, 2026-12-27
 
 Runs a thousand jobs and more: measured at 2,000 deployments on one controller. See [Scale](docs/development.md#scale).
 
