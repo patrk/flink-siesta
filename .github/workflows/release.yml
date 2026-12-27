@@ -142,5 +142,5 @@ jobs:
           body: |
             Image: `${{ env.IMAGE }}:${{ steps.v.outputs.tag }}` (linux/amd64, linux/arm64)
             Chart: `helm install siesta ${{ env.CHART_REPO }}/flink-siesta --version ${{ steps.v.outputs.chart }}`
-            Both signed with cosign (keyless, this workflow's identity). Verify:
+            Both signed with cosign (keyless, this workflow's identity). Verify with cosign 3 or later:
             `cosign verify ${{ env.IMAGE }}:${{ steps.v.outputs.tag }} --certificate-identity-regexp '^https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`

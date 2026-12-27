@@ -14,7 +14,7 @@ The controller's identity can patch FlinkDeployments and write ConfigMaps in its
 
 ## Releases
 
-Images are signed with cosign keyless signing in the release workflow and carry SBOM and provenance attestations. Verify an image before you run it:
+Images are signed with cosign keyless signing in the release workflow and carry SBOM and provenance attestations. Verify an image before you run it, with cosign 3 or later. The signatures are in the format cosign 3 writes, and cosign 2 reports "no signatures found":
 
     cosign verify ghcr.io/patrk/flink-siesta:v0.5.0 \
       --certificate-identity-regexp '^https://github.com/patrk/flink-siesta/.github/workflows/release.yml@refs/' \
