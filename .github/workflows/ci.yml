@@ -40,7 +40,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
-        with: { go-version-file: go.mod }
+        # the newest patch release, not the runner's cached one: that is where vulnerabilities get fixed
+        with: { go-version-file: go.mod, check-latest: true }
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
   integration:
