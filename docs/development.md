@@ -27,11 +27,11 @@ Go, controller-runtime and franz-go. The image is about 20 MB and starts in unde
     make e2e-soak  45 real minutes on KinD: three jobs, random traffic, the controller killed every
                    10 minutes, one Kafka outage. Asserts consistency and flat RSS.
 
-Every push runs the first four on Flink 2.2 and operator 1.15. A tag runs the compatibility grid first, operator 1.13 to 1.16 by Flink 1.20, 2.0 and 2.2, plus Flink 2.3 on operator 1.16, one box per operator in the run, and publishes only when all of it is green. The same grid runs weekly on main, and by hand from the Actions tab with the tag field left empty. The nightly runs the chaos and soak scenarios and the benchmark, and gates nothing.
+Every push runs the first four on Flink 2.2 and operator 1.15. A tag runs the compatibility grid first, and so does every pull request from a `release/` branch, operator 1.13 to 1.16 by Flink 1.20, 2.0 and 2.2, plus Flink 2.3 on operator 1.16, one box per operator in the run, and publishes only when all of it is green. The same grid runs weekly on main, and by hand on any branch with `gh workflow run release.yml --ref <branch>`. The nightly runs the chaos and soak scenarios and the benchmark, and gates nothing. A failed weekly grid or nightly opens an issue, or comments on the open one.
 
 CI compiles once per run: the controller image and the job jar per Flink version are built by `prepare.yml` and handed to every e2e job as artifacts, so eighty clusters do not each ask Maven Central for the same dependencies. Locally `make e2e` still builds both itself.
 
-Changes go to main through a pull request, squash merged once ci is green. A branch ruleset enforces it and names the checks. Tags are pushed from main after the grid.
+Changes go to main through a pull request, squash merged once ci is green. A branch ruleset enforces it and names the checks. A release goes through a `release/X.Y.Z` pull request, which runs the grid; the tag is pushed on its merge commit once that is green. Anything that changes the e2e scenarios or the build after it goes through the grid again, by hand, before the tag.
 
 To get going:
 

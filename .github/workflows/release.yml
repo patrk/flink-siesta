@@ -1,17 +1,25 @@
 # The compatibility grid, and on a tag the release behind it. Every operator version is one
 # box in the run, with its Flink versions by scenario inside. Publishing needs all of them.
+# A release pull request runs the grid too, so a tag never meets it for the first time.
 name: release
 on:
   push:
     tags: ["v*"]
+  pull_request: # the grid on release/* branches; any other branch runs it by hand, see workflow_dispatch
   schedule:
     - cron: "17 3 * * 1" # the grid on main, weekly, to catch drift in the operator charts
   workflow_dispatch:
     inputs:
       tag:
-        description: existing tag to publish after the grid passes. Empty runs the grid on main only.
+        description: existing tag to publish after the grid passes. Empty runs the grid on the chosen branch only.
         required: false
         default: ""
+
+# A new push to a release pull request replaces its running grid. Tags, the schedule and runs by
+# hand each finish.
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -22,6 +30,10 @@ env:
 
 jobs:
   prepare:
+    # Every other pull request skips the whole run: the jobs below need this one.
+    if: >-
+      github.event_name != 'pull_request' ||
+      (startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository)
     uses: ./.github/workflows/prepare.yml
     with:
       flink: '["1.20", "2.0", "2.2", "2.3"]'
@@ -50,6 +62,25 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/grid.yml
     with: { operator: "1.16.1", flink: '["1.20", "2.0", "2.2", "2.3"]', ref: "${{ inputs.tag || github.ref }}" }
+
+  # GitHub's mail about a failed scheduled run goes to whoever last edited the cron line, and is
+  # easy to miss. An issue is not: one open issue per workflow, a comment for each further failure.
+  alert:
+    needs: [prepare, operator-1-13, operator-1-14, operator-1-15, operator-1-16]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Weekly compatibility grid failed on main"
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          n=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number -q '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body "Failed again: $RUN"
+          else gh issue create --title "$TITLE" --body "$RUN"; fi
 
   publish:
     needs: [operator-1-13, operator-1-14, operator-1-15, operator-1-16]
@@ -111,5 +142,5 @@ jobs:
           body: |
             Image: `${{ env.IMAGE }}:${{ steps.v.outputs.tag }}` (linux/amd64, linux/arm64)
             Chart: `helm install siesta ${{ env.CHART_REPO }}/flink-siesta --version ${{ steps.v.outputs.chart }}`
-            Both signed with cosign (keyless, this workflow's identity). Verify:
+            Both signed with cosign (keyless, this workflow's identity). Verify with cosign 3 or later:
             `cosign verify ${{ env.IMAGE }}:${{ steps.v.outputs.tag }} --certificate-identity-regexp '^https://github.com/${{ github.repository }}/.github/workflows/release.yml@refs/' --certificate-oidc-issuer https://token.actions.githubusercontent.com`
