@@ -1,7 +1,7 @@
 # 16. A session job may sleep when its session cluster gives the TaskManagers back
 
-**Status.** Proposed for 0.6. Accepted once the spike below confirms the operator behaviour on
-1.13 to 1.16.
+**Status.** Proposed for 0.6. The spike ran on 2026-12-27 against operators 1.13.0, 1.14.0,
+1.15.0 and 1.16.1, and its results are below and in the decision.
 
 **Context.** Until now the controller has watched only FlinkDeployments in application mode.
 There, suspending a job deletes its JobManager and TaskManagers, and the cluster gets back
@@ -43,15 +43,24 @@ memory.
   TaskManager) TaskManagers. Parallelism comes from the session job, and the slots and the
   TaskManager resource from the session cluster. The JobManager is not counted. The session
   cluster is read through the same cache, so this adds no API calls.
-- **The session cluster is the operator's to judge.** A session cluster that is not ready, is
-  suspended, or is being upgraded counts as "operator away" (ADR 11): no suspend, no resume,
-  and a wake that is due is kept until the cluster is back. The controller never touches the
-  session cluster's FlinkDeployment.
+- **The session cluster is the operator's to judge.** A session cluster whose
+  `jobManagerDeploymentStatus` is not `READY` counts as "operator away" (ADR 11): no suspend,
+  no resume, and a wake that is due is kept until the cluster is back. The session job's own
+  status cannot show this. When a session cluster with HA is redeployed, its new JobManager
+  recovers the job from the last checkpoint under the same job ID, and the session job reports
+  `STABLE` and `RUNNING` throughout. The controller never touches the session cluster's
+  FlinkDeployment.
 - **Upgrade modes as they are (ADR 6).** `savepoint` works as on a deployment. `stateless`
-  needs `resume-from: group-offsets` (ADR 15). `last-state` is allowed only if the spike shows
-  that a suspended session job resumes from its latest checkpoint on every operator in the
-  grid. A session job has no HA metadata of its own, so the operator has to find that
-  checkpoint itself. If it does not resume from it, `last-state` is refused like `stateless`.
+  needs `resume-from: group-offsets` (ADR 15). `last-state` works on every operator in the
+  grid: the operator cancels the job, records the latest checkpoint as
+  `upgradeSavepointPath`, and the resume restores from it. On 1.13 to 1.15 the operator
+  never finishes the suspend in its status, though. The job is cancelled and its TaskManagers
+  are gone, but the session job stays at `UPGRADING` with job state `CANCELED`
+  indefinitely. On 1.16 it reaches `SUSPENDED`. The controller counts a session job as asleep when its
+  spec says `suspended`, its job state is `CANCELED` or `FINISHED`, and `upgradeSavepointPath`
+  differs from the value the controller remembered when it suspended the job, whatever the lifecycle
+  state says. The path stays set from earlier suspends while the job runs, so being set is not enough. This is ADR 11's answer for one more
+  combination, and the controller does not need to know the operator version.
 - **Memory by kind.** Deployments keep `siesta-<name>`, so nothing migrates. Session jobs use
   `siesta-sessionjob-<name>`, because a session job and a deployment may share a name in one
   namespace.
@@ -88,17 +97,32 @@ memory.
   and, if allowed, last-state. That is about 40 more cells. They may run on Flink 2.2 only for
   operators older than 1.16, if run time becomes a problem.
 
-**Spike, before this is accepted.** On KinD, with operators 1.13 and 1.16, a native session
-cluster and one Kafka session job:
+**Spike results.** KinD, a native session cluster with Kubernetes HA, and one Kafka session job on
+Flink 2.2 with a 10 s checkpoint interval. The jar was served over http from inside the cluster.
 
-1. Patch `spec.job.state: suspended`, then back. Record, for `savepoint` and for `last-state`,
-   how the job stops, where it restores from, the `status.jobStatus` and `lifecycleState`
-   values on the way, and how long the TaskManager pod takes to go away.
-2. Suspend the session cluster under a running session job and record what the job reports.
-   This is the "operator away" mapping.
-3. Find which artifact-fetching settings each operator version knows.
+| | 1.13.0 | 1.14.0 | 1.15.0 | 1.16.1 |
+|---|---|---|---|---|
+| `http` jar on default settings | accepted | accepted | refused | refused |
+| savepoint suspend | `SUSPENDED` `FINISHED` in 2 s | same | same | same |
+| savepoint resume restores the savepoint | yes | yes | yes | yes |
+| last-state suspend | stays `UPGRADING` `CANCELED` | same | same | `SUSPENDED` `CANCELED` in 10 s |
+| last-state resume restores the latest checkpoint | yes | yes | yes | yes |
+| TaskManager gone after the suspend | 46 s | 60 s | 52 s | 33 s |
 
-**Plan, once accepted.**
+On every version a resume submits a new job ID, and `status.jobStatus.jobId` is empty while
+the job is suspended, as it is on deployments. A change of `upgradeMode` alone does not restart the job.
+
+Operators 1.15 and 1.16 fetch only `https` jars by default and refuse cluster-internal hosts. The
+e2e sets `kubernetes.operator.user.artifacts.allowed-schemes` and
+`kubernetes.operator.user.artifacts.disallow-restricted-hosts: false` in both of the operator
+chart's configuration files. 1.15 reads `flink-conf.yaml`, where the list is `http;https`. 1.16
+reads `config.yaml`, where it is a YAML list. Users with `https` jars on an external host need
+none of this.
+
+Not covered: a session cluster without HA, where a redeploy loses the job. That is the
+operator's case to handle, and the controller only needs to read the result.
+
+**Plan.**
 
 1. The kind adapter, with the existing deployment code moved behind it. No change in
    behaviour, proven by the current suite.
