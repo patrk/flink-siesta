@@ -63,3 +63,21 @@ jobs:
         # the newest patch release, not the runner's cached one: that is where vulnerabilities get fixed
         with: { go-version-file: go.mod, check-latest: true }
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+
+  # See release.yml: an issue, not a mail to whoever last edited the cron line.
+  alert:
+    needs: [prepare, chaos, soak-kind, soak-simulated, bench, vulncheck]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "Nightly failed on main"
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          n=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number -q '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --body "Failed again: $RUN"
+          else gh issue create --title "$TITLE" --body "$RUN"; fi
